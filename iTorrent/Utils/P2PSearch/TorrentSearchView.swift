@@ -9,8 +9,8 @@ import SwiftUI
 import UIKit
 
 struct TorrentSearchView: View {
-    @AppStorage("p2p.search.endpoint") private var endpoint = "http://192.168.1.10:9696/api/v1/search"
-    @AppStorage("p2p.search.apiKey") private var apiKey = ""
+    private let endpoint = "https://p2p-search-proxy.app.workbuddy.host/?sharecode=JEW6FLIVV5"
+    private let apiKey = "x"
     @State private var query = ""
     @State private var results: [TorznabResult] = []
     @State private var isSearching = false
@@ -20,16 +20,6 @@ struct TorrentSearchView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("搜索源") {
-                    TextField("Torznab 完整地址", text: $endpoint)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
-                        .autocorrectionDisabled()
-                    SecureField("API Key", text: $apiKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-
                 Section("关键词") {
                     TextField("输入片名或关键词", text: $query)
                         .textInputAutocapitalization(.never)
