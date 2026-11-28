@@ -31,6 +31,12 @@ jobs:
           </plist>
           EOF
 
+      - name: Install boost
+        run: brew install boost
+
+      - name: Prepare LibTorrent
+        run: ./Submodules/LibTorrent-Swift/make.sh
+
       - name: Build unsigned archive
         run: |
           xcodebuild \
