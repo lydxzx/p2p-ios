@@ -33,11 +33,16 @@ final class TorznabClient {
         guard var components = URLComponents(string: endpoint) else {
             throw TorznabError.invalidEndpoint
         }
-        components.queryItems = [
+        // Endpoint may already carry its own query items (e.g. a sharecode);
+        // merge instead of overwriting them.
+        let existing = components.queryItems ?? []
+        var items = existing.filter { !["apikey", "t", "q"].contains($0.name) }
+        items.append(contentsOf: [
             URLQueryItem(name: "apikey", value: apiKey),
             URLQueryItem(name: "t", value: "search"),
             URLQueryItem(name: "q", value: query)
-        ]
+        ])
+        components.queryItems = items
         guard let url = components.url else {
             throw TorznabError.invalidEndpoint
         }
