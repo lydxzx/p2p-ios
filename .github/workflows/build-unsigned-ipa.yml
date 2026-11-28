@@ -1,0 +1,57 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Prepare dummy Firebase plist
+        run: |
+          mkdir -p iTorrent/Core/Assets
+          cat > iTorrent/Core/Assets/GoogleService-Info.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>API_KEY</key>
+            <string>dummy</string>
+            <key>PROJECT_ID</key>
+            <string>dummy</string>
+            <key>GOOGLE_APP_ID</key>
+            <string>1:000000000000:ios:0000000000000000</string>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Build unsigned archive
+        run: |
+          xcodebuild \
+            -workspace iTorrent.xcworkspace \
+            -scheme iTorrent \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -skipMacroValidation \
+            -archivePath "$RUNNER_TEMP/P2PVideo.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            archive
+
+      - name: Pack IPA
+        run: |
+          mkdir -p Payload
+          cp -R "$RUNNER_TEMP/P2PVideo.xcarchive/Products/Applications/"*.app Payload/
+          zip -qry P2PVideo.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: P2PVideo-unsigned
+          path: P2PVideo.ipa
