@@ -33,12 +33,10 @@ final class TorznabClient {
     static let shared = TorznabClient()
 
     /// Privacy-first: try hitting the public source directly; fall back to
-    /// the proxy endpoint only when the direct connection fails.
-    func search(query: String, endpoint: String, apiKey: String) async throws -> [TorznabResult] {
-        do {
-            return try await searchApibayDirect(query: query)
-        } catch {
-            // Direct connection failed (blocked / timeout); fall through to proxy.
+    /// the proxy endpoint when the direct connection fails OR returns nothing.
+    func search(query: String, endpoint: String, apiKey: String) async throws -> (results: [TorznabResult], via: String) {
+        if let direct = try? await searchApibayDirect(query: query), !direct.isEmpty {
+            return (direct, "直连 TPB")
         }
 
         guard var components = URLComponents(string: endpoint) else {
@@ -66,7 +64,7 @@ final class TorznabClient {
         // Prefer the JSON payload (built-in proxy supports format=json);
         // it avoids all the XML namespace edge cases.
         if let payload = try? JSONDecoder().decode(SearchJSONResponse.self, from: data) {
-            return payload.results.map {
+            let mapped = payload.results.map {
                 TorznabResult(
                     title: $0.title,
                     magnet: $0.magnet,
@@ -76,6 +74,10 @@ final class TorznabClient {
                     leechers: $0.leechers
                 )
             }
+            if mapped.isEmpty {
+                return ([], "代理（无结果）")
+            }
+            return (mapped, "代理")
         }
 
         let xmlParser = XMLParser(data: data)
@@ -85,7 +87,7 @@ final class TorznabClient {
             let snippet = String(data: data.prefix(160), encoding: .utf8) ?? "非文本响应（\(data.count) 字节）"
             throw TorznabError.parseFailed(details: snippet)
         }
-        return delegate.results
+        return (delegate.results, "代理(XML)")
     }
 
     private static let trackers = [
@@ -116,8 +118,8 @@ final class TorznabClient {
             throw TorznabError.invalidEndpoint
         }
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 8
-        config.timeoutIntervalForResource = 10
+        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 15
         let session = URLSession(configuration: config)
         let (data, response) = try await session.data(from: url)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
