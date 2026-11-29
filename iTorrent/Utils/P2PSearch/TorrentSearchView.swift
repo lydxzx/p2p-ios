@@ -16,6 +16,9 @@ struct TorrentSearchView: View {
     @State private var isSearching = false
     @State private var errorMessage: String?
     @State private var viaText: String?
+    @AppStorage("customSearchEndpoint") private var customEndpoint = ""
+    @State private var showServerSetup = false
+    @State private var serverInput = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -74,8 +77,30 @@ struct TorrentSearchView: View {
             .navigationTitle("种子搜索")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        serverInput = customEndpoint
+                        showServerSetup = true
+                    } label: {
+                        Image(systemName: customEndpoint.isEmpty ? "server.rack" : "server.rack.fill")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("关闭") { dismiss() }
                 }
+            }
+            .alert("家里搜索服务器", isPresented: $showServerSetup) {
+                TextField("http://192.168.1.28:3000", text: $serverInput)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("保存") {
+                    customEndpoint = serverInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                Button("清除", role: .destructive) {
+                    customEndpoint = ""
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("填写家里电脑上的搜索服务地址（如 http://192.168.1.28:3000），需与手机连同一 Wi-Fi。留空则自动搜索。")
             }
         }
     }
@@ -91,7 +116,8 @@ struct TorrentSearchView: View {
             let out = try await TorznabClient.shared.search(
                 query: query.trimmingCharacters(in: .whitespaces),
                 endpoint: endpoint,
-                apiKey: apiKey
+                apiKey: apiKey,
+                custom: customEndpoint.isEmpty ? nil : customEndpoint
             )
             results = out.results
             viaText = out.via
