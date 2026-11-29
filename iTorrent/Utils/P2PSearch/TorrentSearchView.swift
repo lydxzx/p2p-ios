@@ -15,6 +15,7 @@ struct TorrentSearchView: View {
     @State private var results: [TorznabResult] = []
     @State private var isSearching = false
     @State private var errorMessage: String?
+    @State private var viaText: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -43,9 +44,9 @@ struct TorrentSearchView: View {
                     }
                 }
 
-                Section("结果 \(results.count)") {
+                Section("结果 \(results.count)\(viaText.map { " · 来自\($0)" } ?? "")") {
                     if results.isEmpty {
-                        Text("还没有搜索结果")
+                        Text(viaText == nil ? "还没有搜索结果" : "该关键词没有搜到种子。试试英文名（如 interstellar），或换个说法。")
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(results) { result in
@@ -83,14 +84,17 @@ struct TorrentSearchView: View {
         isSearching = true
         errorMessage = nil
         results = []
+        viaText = nil
         defer { isSearching = false }
 
         do {
-            results = try await TorznabClient.shared.search(
+            let out = try await TorznabClient.shared.search(
                 query: query.trimmingCharacters(in: .whitespaces),
                 endpoint: endpoint,
                 apiKey: apiKey
             )
+            results = out.results
+            viaText = out.via
         } catch {
             errorMessage = error.localizedDescription
         }
