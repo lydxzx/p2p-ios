@@ -32,7 +32,15 @@ enum TorznabError: LocalizedError {
 final class TorznabClient {
     static let shared = TorznabClient()
 
+    /// Privacy-first: try hitting the public source directly; fall back to
+    /// the proxy endpoint only when the direct connection fails.
     func search(query: String, endpoint: String, apiKey: String) async throws -> [TorznabResult] {
+        do {
+            return try await searchApibayDirect(query: query)
+        } catch {
+            // Direct connection failed (blocked / timeout); fall through to proxy.
+        }
+
         guard var components = URLComponents(string: endpoint) else {
             throw TorznabError.invalidEndpoint
         }
@@ -79,6 +87,66 @@ final class TorznabClient {
         }
         return delegate.results
     }
+
+    private static let trackers = [
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://tracker.dler.org:6969/announce"
+    ]
+
+    private static func magnetFor(_ hash: String, _ name: String) -> String {
+        let dn = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
+        var m = "magnet:?xt=urn:btih:\(hash)&dn=\(dn)"
+        for t in trackers {
+            let tr = t.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? t
+            m += "&tr=\(tr)"
+        }
+        return m
+    }
+
+    /// Direct connection to the public TPB API (no middleman).
+    private func searchApibayDirect(query: String) async throws -> [TorznabResult] {
+        var components = URLComponents(string: "https://apibay.org/q.php")!
+        components.queryItems = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "cat", value: "200")
+        ]
+        guard let url = components.url else {
+            throw TorznabError.invalidEndpoint
+        }
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 10
+        let session = URLSession(configuration: config)
+        let (data, response) = try await session.data(from: url)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw TorznabError.httpStatus(http.statusCode)
+        }
+        let rows = try JSONDecoder().decode([ApibayItem].self, from: data)
+        let placeholder = String(repeating: "0", count: 40)
+        return rows
+            .filter { $0.info_hash != placeholder && $0.name != "No results returned" }
+            .map {
+                let m = Self.magnetFor($0.info_hash, $0.name)
+                return TorznabResult(
+                    title: $0.name,
+                    magnet: m,
+                    link: m,
+                    size: Int64($0.size ?? ""),
+                    seeders: Int($0.seeders ?? ""),
+                    leechers: Int($0.leechers ?? "")
+                )
+            }
+    }
+}
+
+private struct ApibayItem: Decodable {
+    let name: String
+    let info_hash: String
+    let seeders: String?
+    let leechers: String?
+    let size: String?
 }
 
 private struct SearchJSONResponse: Decodable {
