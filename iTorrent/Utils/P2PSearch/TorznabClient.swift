@@ -32,9 +32,15 @@ enum TorznabError: LocalizedError {
 final class TorznabClient {
     static let shared = TorznabClient()
 
-    /// Privacy-first: try hitting the public source directly; fall back to
-    /// the proxy endpoint when the direct connection fails OR returns nothing.
-    func search(query: String, endpoint: String, apiKey: String) async throws -> (results: [TorznabResult], via: String) {
+    /// Search priority: user-configured LAN server -> direct TPB API -> proxy.
+    /// Each level falls through to the next when it fails or returns nothing.
+    func search(query: String, endpoint: String, apiKey: String, custom: String? = nil) async throws -> (results: [TorznabResult], via: String) {
+        if let custom, !custom.isEmpty {
+            if let lan = try? await searchJSONServer(base: custom, query: query), !lan.isEmpty {
+                return (lan, "家里服务器")
+            }
+        }
+
         if let direct = try? await searchApibayDirect(query: query), !direct.isEmpty {
             return (direct, "直连 TPB")
         }
@@ -140,6 +146,38 @@ final class TorznabClient {
                     leechers: Int($0.leechers ?? "")
                 )
             }
+    }
+
+    /// Query a user-configured search server (e.g. a LAN instance of the
+    /// search proxy). Expects the JSON format ({results:[...]}).
+    private func searchJSONServer(base: String, query: String) async throws -> [TorznabResult] {
+        var trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        var components = URLComponents(string: trimmed)
+        components?.queryItems = [
+            URLQueryItem(name: "apikey", value: "x"),
+            URLQueryItem(name: "t", value: "search"),
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "format", value: "json")
+        ]
+        guard let url = components?.url else {
+            throw TorznabError.invalidEndpoint
+        }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw TorznabError.httpStatus(http.statusCode)
+        }
+        let payload = try JSONDecoder().decode(SearchJSONResponse.self, from: data)
+        return payload.results.map {
+            TorznabResult(
+                title: $0.title,
+                magnet: $0.magnet,
+                link: $0.magnet ?? "",
+                size: $0.size,
+                seeders: $0.seeders,
+                leechers: $0.leechers
+            )
+        }
     }
 }
 
