@@ -9,7 +9,7 @@ import SwiftUI
 import UIKit
 
 struct TorrentSearchView: View {
-    private let endpoint = "https://p2p-search-proxy.app.workbuddy.host/?sharecode=JEW6FLIVV5"
+    private let endpoint = "https://p2p-search-proxy.app.workbuddy.host/?sharecode=JEW6FLIVV5&format=json"
     private let apiKey = "x"
     @State private var query = ""
     @State private var results: [TorznabResult] = []
