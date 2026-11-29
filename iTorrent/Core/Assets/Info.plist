@@ -40,6 +40,13 @@
 	</array>
 	<key>GADApplicationIdentifier</key>
 	<string>ca-app-pub-1735670339238689~3481137240</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>连接家里电脑上的搜索服务以搜索种子（搜索关键词只在本局域网内传输）。</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_airplay._tcp</string>
