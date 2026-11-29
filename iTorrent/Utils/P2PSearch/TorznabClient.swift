@@ -12,7 +12,7 @@ import Foundation
 enum TorznabError: LocalizedError {
     case invalidEndpoint
     case httpStatus(Int)
-    case parseFailed
+    case parseFailed(details: String?)
 
     var errorDescription: String? {
         switch self {
@@ -20,7 +20,10 @@ enum TorznabError: LocalizedError {
             return "搜索地址无效，请填写完整 Torznab 地址"
         case .httpStatus(let code):
             return "服务器返回 \(code)，请检查地址和 API Key"
-        case .parseFailed:
+        case .parseFailed(let details):
+            if let details, !details.isEmpty {
+                return "无法解析搜索结果。原始响应：\(details)"
+            }
             return "无法解析搜索结果，请确认该地址是 Torznab 接口"
         }
     }
@@ -52,14 +55,42 @@ final class TorznabClient {
             throw TorznabError.httpStatus(http.statusCode)
         }
 
+        // Prefer the JSON payload (built-in proxy supports format=json);
+        // it avoids all the XML namespace edge cases.
+        if let payload = try? JSONDecoder().decode(SearchJSONResponse.self, from: data) {
+            return payload.results.map {
+                TorznabResult(
+                    title: $0.title,
+                    magnet: $0.magnet,
+                    link: $0.magnet ?? "",
+                    size: $0.size,
+                    seeders: $0.seeders,
+                    leechers: $0.leechers
+                )
+            }
+        }
+
         let xmlParser = XMLParser(data: data)
         let delegate = TorznabXMLParser()
         xmlParser.delegate = delegate
         guard xmlParser.parse(), delegate.finished else {
-            throw TorznabError.parseFailed
+            let snippet = String(data: data.prefix(160), encoding: .utf8) ?? "非文本响应（\(data.count) 字节）"
+            throw TorznabError.parseFailed(details: snippet)
         }
         return delegate.results
     }
+}
+
+private struct SearchJSONResponse: Decodable {
+    let results: [SearchJSONItem]
+}
+
+private struct SearchJSONItem: Decodable {
+    let title: String
+    let magnet: String?
+    let size: Int64?
+    let seeders: Int?
+    let leechers: Int?
 }
 
 private final class TorznabXMLParser: NSObject, XMLParserDelegate {
@@ -92,7 +123,8 @@ private final class TorznabXMLParser: NSObject, XMLParserDelegate {
         }
         guard inItem else { return }
 
-        if elementName == "attr",
+        // Namespace-prefixed elements arrive as e.g. "torznab:attr".
+        if elementName.hasSuffix(":attr") || elementName == "attr",
            let name = attributeDict["name"],
            let value = attributeDict["value"] {
             fields[name] = value
