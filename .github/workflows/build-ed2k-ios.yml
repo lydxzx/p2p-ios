@@ -1,0 +1,51 @@
+name: Build Ed2kPlayer unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: xcode-27
+    steps:
+      - name: Checkout Ed2kPlayer
+        uses: actions/checkout@v4
+        with:
+          repository: lydxzx/ed2k-ios
+          ref: main
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Ed2kPlayer.xcodeproj \
+            -scheme Ed2kPlayer
+
+      - name: Build unsigned archive
+        run: |
+          xcodebuild \
+            -project Ed2kPlayer.xcodeproj \
+            -scheme Ed2kPlayer \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Ed2kPlayer.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive
+
+      - name: Pack IPA
+        run: |
+          mkdir -p Payload
+          cp -R "$RUNNER_TEMP/Ed2kPlayer.xcarchive/Products/Applications/"*.app Payload/
+          zip -qry Ed2kPlayer.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ed2kPlayer-unsigned
+          path: Ed2kPlayer.ipa
